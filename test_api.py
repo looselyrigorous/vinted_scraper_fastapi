@@ -1,3 +1,4 @@
+import asyncio
 import os
 import unittest
 from contextlib import asynccontextmanager
@@ -94,3 +95,27 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 response = await self.api.get("/users/7")
                 self.assertEqual(response.status_code, status)
                 self.assertNotIn("private", response.text)
+
+    async def test_shutdown_awaits_refresh_before_closing_client(self):
+        started = asyncio.Event()
+        events = []
+
+        async def refresh():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                events.append("stopped")
+
+        self.scraper.refresh_session.side_effect = refresh
+        self.scraper.__aexit__.side_effect = lambda *args: events.append("closed")
+        async with asyncio.timeout(3):
+            async with api_session() as api:
+                caller = asyncio.create_task(api.get("/items"))
+                await started.wait()
+                caller.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await caller
+                self.assertFalse(events)
+            self.assertEqual(events, ["stopped", "closed"])

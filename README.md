@@ -39,7 +39,10 @@ filters. Omit `fields` to request all available item metadata (`title`,
 `description`, `url`, `image`). Pages without metadata can return only the ID.
 
 Invalid IDs, fields and pagination return 422. Upstream 404 and 429 errors
-are forwarded when identified by the scraper. Other upstream errors return
+are forwarded when identified by the scraper.
+
+After a 401, concurrent requests sharing the same expired session reuse one
+successful refresh. Each request retries once. Other upstream errors return
 502 and timeouts return 504. The overall request budget for Vinted is 30 seconds.
 
 Run `uv run python -m unittest` to test without contacting Vinted.

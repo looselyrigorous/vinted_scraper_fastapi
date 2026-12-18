@@ -1,15 +1,14 @@
 import asyncio
 import os
-from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request
-from vinted_scraper import AsyncVintedWrapper, OgField
+from vinted_scraper import OgField
 from vinted_scraper.utils import site_base_url
 
-from client import Marketplace, search_params
+from client import Marketplace, Operation, search_params
 
 
 # Restrict outbound hosts to the markets in vinted-scraper 5.2's locale map.
@@ -42,6 +41,7 @@ async def marketplace(request: Request) -> Marketplace:
         if url not in state.markets:
             market = Marketplace(url)
             await state.stack.enter_async_context(market.client)
+            state.stack.push_async_callback(market.stop_refresh)
             state.markets[url] = market
         return state.markets[url]
 
@@ -50,12 +50,11 @@ router = APIRouter()
 RecordId = Annotated[str, Path(pattern=r"^[1-9][0-9]*$")]
 
 
-@asynccontextmanager
-async def upstream(request: Request) -> AsyncIterator[AsyncVintedWrapper]:
+async def upstream(request: Request, operation: Operation) -> dict[str, Any]:
     try:
         async with asyncio.timeout(30):
             market = await marketplace(request)
-            yield await market.connect()
+            return await market.request(operation)
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(504, "Vinted timed out") from exc
     except (RuntimeError, httpx.HTTPError) as exc:
@@ -77,8 +76,7 @@ async def search(
 ) -> dict[str, Any]:
     """Search the catalog. Additional Vinted filters and repeated keys are forwarded."""
     params = search_params(request.query_params.multi_items())
-    async with upstream(request) as client:
-        return await client.search(params)
+    return await upstream(request, lambda client: client.search(params))
 
 
 @router.get("/items/{item_id}")
@@ -88,16 +86,14 @@ async def item(
     fields: Annotated[list[OgField] | None, Query()] = None,
 ) -> dict[str, Any]:
     """Read public item metadata. Repeat fields to select multiple values."""
-    async with upstream(request) as client:
-        names = [field.value for field in fields] if fields is not None else None
-        return await client.item(item_id, names)
+    names = [field.value for field in fields] if fields is not None else None
+    return await upstream(request, lambda client: client.item(item_id, names))
 
 
 @router.get("/users/{user_id}")
 async def user(request: Request, user_id: RecordId) -> dict[str, Any]:
     """Fetch a public user profile."""
-    async with upstream(request) as client:
-        return await client.get_user(user_id)
+    return await upstream(request, lambda client: client.get_user(user_id))
 
 
 def create_app() -> FastAPI:

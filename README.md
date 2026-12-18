@@ -41,3 +41,17 @@ are forwarded when identified by the scraper. Other upstream errors return
 502 and timeouts return 504. The overall request budget for Vinted is 30 seconds.
 
 Run `uv run python -m unittest` to test without contacting Vinted.
+
+## Docker
+
+The Dockerfile follows [Astral’s multi-stage example](https://github.com/astral-sh/uv-docker-example/blob/main/multistage.Dockerfile).
+It uses BuildKit to cache uv downloads and keeps uv out of the runtime image.
+Build and run from the project directory.
+
+```sh
+docker build -t vinted-scraper-api .
+docker run --rm -p 127.0.0.1:8000:8000 vinted-scraper-api
+```
+
+Open [the API docs](http://127.0.0.1:8000/docs). To change the default market,
+add `-e VINTED_BASE_URL=https://www.vinted.fr` before the image name.

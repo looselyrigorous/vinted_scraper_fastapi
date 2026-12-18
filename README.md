@@ -66,7 +66,7 @@ Run the published Linux amd64 image with docs enabled.
 ```sh
 docker run --rm --pull=always -p 127.0.0.1:8000:8000 \
   -e ENABLE_DOCS=true \
-  ghcr.io/looselyrigorous/vinted_scrapper_fastapi:latest
+  ghcr.io/looselyrigorous/vinted_scraper_fastapi:latest
 ```
 
 GitHub Actions builds and tests the image before publishing it to GHCR.

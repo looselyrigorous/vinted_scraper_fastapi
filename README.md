@@ -1,76 +1,101 @@
 # Vinted Scraper API
 
-An asynchronous FastAPI wrapper around [Giglium/vinted_scraper](https://github.com/Giglium/vinted_scraper).
-Requires uv and Python 3.11 or newer.
+Search Vinted catalogs, read item metadata, and fetch public user profiles over
+HTTP. The API uses FastAPI and [vinted-scraper](https://github.com/Giglium/vinted_scraper).
+
+## Quick start
+
+With Python 3.11+ and [uv](https://docs.astral.sh/uv/) installed, run these
+commands from the repository root.
 
 ```sh
 uv sync
 uv run uvicorn main:app --reload
 ```
 
-The local testing URL should be `http://127.0.0.1:8000` unless that port
-is already taken. Docs are at `$URL/docs` and `$URL/redoc`. Prefix any route
-with the marketplace domain suffix to select a market per request.
+Once the server is running, open `http://127.0.0.1:8000/docs` in your browser
+to explore the endpoints and try requests in Swagger UI.
+
+To search the catalog from another terminal, run
 
 ```sh
-curl 'http://127.0.0.1:8000/gr/items?search_text=reading+glasses'
-curl 'http://127.0.0.1:8000/co.uk/items/42'
+curl 'http://127.0.0.1:8000/items?search_text=hp+pro+mini+g9'
+```
+
+## Choose a marketplace
+
+By default, `/items` searches **vinted.com**. Prefix any item or user route with
+the domain suffix to choose a marketplace for that request. The `tld` dropdown
+in Swagger UI lists all supported suffixes.
+
+```sh
+curl 'http://127.0.0.1:8000/gr/items?search_text=reading+glasses&page=1&per_page=20'
+curl 'http://127.0.0.1:8000/co.uk/items/42?fields=title&fields=image'
 curl 'http://127.0.0.1:8000/fr/users/7'
 ```
 
-The `tld` dropdown in the docs lists accepted suffixes. Unknown suffixes return 422.
-Each worker reuses a separate anonymous session per marketplace URL.
+## Endpoints
 
-Unprefixed routes default to `https://www.vinted.com`. To change that default,
-set `VINTED_BASE_URL` before startup.
+| GET route          | Returns                                                        |
+| ------------------ | -------------------------------------------------------------- |
+| `/items`           | Vinted's catalog response, including pagination when available |
+| `/items/{item_id}` | Item ID and public metadata from the listing page              |
+| `/users/{user_id}` | Vinted's public profile response                               |
 
-```sh
-VINTED_BASE_URL=https://www.vinted.fr uv run uvicorn main:app
-```
+**Search** accepts `search_text`, `page`, `per_page`, and `order` (for example,
+`newest_first`). The API forwards additional filters and preserves repeated
+query parameters. Both pagination values must be positive integers.
 
-| GET route                                                      | Result                                                   |
-| -------------------------------------------------------------- | -------------------------------------------------------- |
-| `/items?search_text=hat&page=1&per_page=20&order=newest_first` | Raw catalog response including available pagination data |
-| `/items/42?fields=title&fields=image`                          | Item ID and selected public page metadata                |
-| `/users/7`                                                     | Raw profile response                                     |
+**Item metadata** includes all available fields by default. Repeat `fields`
+to select any combination of `title`, `description`, `url`, and `image`.
+A page without metadata can return just the item ID.
 
-Search passes through additional Vinted query parameters, including repeated
-filters. Omit `fields` to request all available item metadata (`title`,
-`description`, `url`, `image`). Pages without metadata can return only the ID.
+## Configuration
 
-Invalid IDs, fields and pagination return 422. A missing resource returns 404.
-If session setup fails after retries, the API returns 502. When Vinted returns
-429, the API returns 429 and the worker pauses requests to that
-marketplace for the upstream `Retry-After` interval (30 seconds if missing or
-invalid). During that interval the API returns 429 with the remaining wait
-in seconds. Other marketplaces remain available.
+Set environment variables before starting the server.
 
-After a 401, concurrent requests sharing the same expired session reuse one
-successful refresh. Each request retries once. Other upstream errors return
-502 and timeouts return 504. The overall request budget for Vinted is 30 seconds.
+| Variable          | Default                           | Purpose                                                            |
+| ----------------- | --------------------------------- | ------------------------------------------------------------------ |
+| `VINTED_BASE_URL` | `https://www.vinted.com`          | Marketplace for unprefixed routes                                  |
+| `ENABLE_DOCS`     | `true` locally, `false` in Docker | Enable Swagger UI (`/docs`), ReDoc (`/redoc`), and `/openapi.json` |
 
-Run `uv run python -m unittest` to test without contacting Vinted.
+### Docker
 
-## API documentation
-
-`ENABLE_DOCS` controls Swagger UI (`/docs`), ReDoc (`/redoc`) and the OpenAPI
-schema (`/openapi.json`). It defaults to `true` locally and `false` in the Docker
-image. For production outside Docker, set `ENABLE_DOCS=false` before startup.
-When disabled, all three URLs return 404. The API routes remain available.
-
-## Liveness
-
-`GET /health` returns HTTP 200 with `{"status":"ok"}` when the API responds.
-
-## Docker
+Build and run locally with the Greek marketplace as the default and docs enabled.
 
 ```sh
 docker build -t vinted-scraper-api .
-docker run --rm -p 127.0.0.1:8000:8000 vinted-scraper-api
-docker run -p 8000:8000 \
+docker run --rm -p 127.0.0.1:8000:8000 \
   -e VINTED_BASE_URL=https://www.vinted.gr \
   -e ENABLE_DOCS=true \
   vinted-scraper-api
+```
+
+## Troubleshooting
+
+| Status | What to check                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------------- |
+| 404    | Check the resource ID and marketplace. Documentation URLs also return 404 when docs are disabled. |
+| 422    | Check the marketplace suffix, ID, requested fields, and pagination values.                        |
+| 429    | Wait for the number of seconds in the `Retry-After` response header.                              |
+| 502    | Read the JSON `detail` field for session, access, or decoding errors.                             |
+| 504    | Vinted timed out. Each request has a 30-second budget, including session setup.                   |
+
+**Cloudflare challenges** can occur during session setup or on a later request,
+even when the same search worked earlier. The API reports these as 502 when
+Vinted returns a 403 challenge. The scraper cannot complete interactive challenges.
+
+**Sessions and rate limits** are separate for each marketplace and worker.
+After a 401, requests sharing an expired session share one refresh and retry
+once each. After a 429, the worker pauses requests to that marketplace for
+Vinted's `Retry-After` interval, falling back to 30 seconds if missing or invalid.
+
+## Tests
+
+Run the test suite without contacting Vinted.
+
+```sh
+uv run python -m unittest
 ```
 
 ## License

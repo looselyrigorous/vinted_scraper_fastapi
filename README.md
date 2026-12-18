@@ -51,6 +51,10 @@ schema (`/openapi.json`). It defaults to `true` locally and `false` in the Docke
 image. For production outside Docker, set `ENABLE_DOCS=false` before startup.
 When disabled, all three URLs return 404. The API routes remain available.
 
+## Liveness
+
+`GET /health` returns HTTP 200 with `{"status":"ok"}` when the API responds.
+
 ## Docker
 
 ```sh

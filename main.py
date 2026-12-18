@@ -104,6 +104,11 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         openapi_url="/openapi.json" if enable_docs else None,
     )
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
     app.include_router(router)
     app.include_router(router, prefix="/{tld}", dependencies=[Depends(select_market)])
     return app

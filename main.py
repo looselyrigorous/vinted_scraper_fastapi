@@ -108,6 +108,10 @@ def create_app() -> FastAPI:
     enable_docs = os.getenv("ENABLE_DOCS", "true").strip().lower() == "true"
     app = FastAPI(
         title="Vinted Scraper API",
+        description=(
+            "A FastAPI wrapper around [Giglium/vinted_scraper](https://github.com/Giglium/vinted_scraper), "
+            "exposing catalog searches, item metadata, and public user profiles over HTTP."
+        ),
         lifespan=lifespan,
         openapi_url="/openapi.json" if enable_docs else None,
     )

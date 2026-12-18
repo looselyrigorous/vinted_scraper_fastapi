@@ -1,7 +1,7 @@
 # Vinted Scraper API
 
-Search Vinted catalogs, read item metadata, and fetch public user profiles over
-HTTP. The API uses FastAPI and [vinted-scraper](https://github.com/Giglium/vinted_scraper).
+A FastAPI wrapper around [Giglium/vinted_scraper](https://github.com/Giglium/vinted_scraper),
+exposing catalog searches, item metadata, and public user profiles over HTTP.
 
 ## Quick start
 

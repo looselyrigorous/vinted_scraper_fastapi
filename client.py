@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 from vinted_scraper import AsyncVintedWrapper
 
-ACCEPT_ENCODINGS = ("gzip", "deflate", "br")
+ACCEPT_ENCODINGS = ("gzip", "deflate", "br", "zstd")
 
 
 def search_params(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]:

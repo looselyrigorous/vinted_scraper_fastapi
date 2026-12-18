@@ -121,10 +121,10 @@ class HookTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_supported_encodings_are_negotiated(self):
         self.send.side_effect = [
             httpx.Response(200, headers={"Content-Encoding": "gzip,"}),
-            httpx.Response(200, headers={"Content-Encoding": "zstd"}),
+            httpx.Response(200, headers={"Content-Encoding": "unknown"}),
         ]
         response = await self.http.get("/", headers={"Accept-Encoding": "gzip, zstd"})
-        self.assertEqual(response.request.headers["Accept-Encoding"], "gzip, deflate, br")
+        self.assertEqual(response.request.headers["Accept-Encoding"], "gzip, deflate, br, zstd")
         with self.assertRaises(httpx.DecodingError):
             await self.http.get("/")
 

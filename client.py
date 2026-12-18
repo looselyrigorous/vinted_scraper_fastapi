@@ -21,6 +21,14 @@ def search_params(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     return dict(params)
 
 
+class VintedDenied(Exception):
+    def __init__(self, stage: str, response: httpx.Response):
+        detail = f"Vinted denied {stage} (HTTP 403)"
+        if response.headers.get("cf-mitigated") == "challenge":
+            detail += " due to a Cloudflare challenge"
+        super().__init__(detail)
+
+
 class RateLimited(Exception):
     def __init__(self, seconds: int):
         self.seconds = seconds
@@ -48,6 +56,7 @@ Operation = Callable[[AsyncVintedWrapper], Awaitable[dict[str, Any]]]
 class Marketplace:
     def __init__(self, url: str, transport: httpx.AsyncBaseTransport | None = None):
         self._refresh_task: asyncio.Task[None] | None = None
+        self._session_denial: VintedDenied | None = None
         self._retry_at = 0.0
         self.client = AsyncVintedWrapper(url, config={
             "transport": transport,
@@ -82,13 +91,26 @@ class Marketplace:
 
         # Leave landing-page retries to the scraper, including transient denials.
         if asyncio.current_task() is self._refresh_task:
+            self._session_denial = (
+                VintedDenied("session setup", response) if response.status_code == 403 else None
+            )
             return
+        if response.status_code == 403:
+            is_catalog = response.request.url.host.startswith("api.")
+            stage = "the catalog search" if is_catalog else "the resource request"
+            raise VintedDenied(stage, response)
         if response.status_code in (401, 404):
             response.raise_for_status()
 
     async def _refresh(self) -> None:
-        async with asyncio.timeout(30):
-            await self.client.refresh_session()
+        self._session_denial = None
+        try:
+            async with asyncio.timeout(30):
+                await self.client.refresh_session()
+        except RuntimeError as exc:
+            if self._session_denial:
+                raise self._session_denial from exc
+            raise
 
     async def _shared_refresh(self) -> None:
         self._check_limit()

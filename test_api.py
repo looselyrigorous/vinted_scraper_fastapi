@@ -84,6 +84,45 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([c.args[0] for c in self.factory.call_args_list],
                          ["https://www.vinted.gr", "https://www.vinted.co.uk"])
 
+    async def test_session_denial_reports_only_the_final_attempt(self):
+        async def refresh():
+            check = self.factory.call_args.kwargs["config"]["event_hooks"]["response"][0]
+            await check(httpx.Response(403, headers={"cf-mitigated": "challenge"}))
+            await check(final)
+            raise RuntimeError("private")
+
+        self.scraper.refresh_session.side_effect = refresh
+        for final, detail in (
+            (httpx.Response(403, headers={"cf-mitigated": "challenge"}),
+             "Vinted denied session setup (HTTP 403) due to a Cloudflare challenge"),
+            (httpx.Response(403), "Vinted denied session setup (HTTP 403)"),
+            (httpx.Response(500), "Vinted request failed"),
+        ):
+            response = await self.api.get("/de/items")
+            self.assertEqual(response.status_code, 502)
+            self.assertEqual(response.json(), {"detail": detail})
+        self.scraper.search.assert_not_awaited()
+
+    async def test_catalog_challenge_and_decoding_failure_are_distinct(self):
+        async def challenge(params):
+            check = self.factory.call_args.kwargs["config"]["event_hooks"]["response"][0]
+            await check(httpx.Response(
+                403, headers={"cf-mitigated": "challenge"},
+                request=httpx.Request("GET", "https://api.vinted.com/svc-catalogue/items"),
+            ))
+
+        self.scraper.search.side_effect = challenge
+        response = await self.api.get("/com/items")
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json(), {
+            "detail": "Vinted denied the catalog search (HTTP 403) due to a Cloudflare challenge"
+        })
+
+        self.scraper.search.side_effect = httpx.DecodingError("private")
+        response = await self.api.get("/com/items")
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json(), {"detail": "Could not decode Vinted response content"})
+
     async def test_upstream_errors_are_translated_to_http_responses(self):
         missing = httpx.Response(404, request=httpx.Request("GET", "https://example.org"))
         for error, status in (

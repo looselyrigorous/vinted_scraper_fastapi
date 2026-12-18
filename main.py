@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Req
 from vinted_scraper import OgField
 from vinted_scraper.utils import site_base_url
 
-from client import Marketplace, Operation, RateLimited, search_params
+from client import Marketplace, Operation, RateLimited, VintedDenied, search_params
 
 
 # Restrict outbound hosts to the markets in vinted-scraper 5.2's locale map.
@@ -58,12 +58,16 @@ async def upstream(request: Request, operation: Operation) -> dict[str, Any]:
             if not isinstance(result, dict):
                 raise HTTPException(502, "Unexpected Vinted response")
             return result
+    except VintedDenied as exc:
+        raise HTTPException(502, str(exc)) from exc
     except RateLimited as exc:
         raise HTTPException(
             429, "Vinted rate limit reached", headers={"Retry-After": str(exc.seconds)}
         ) from exc
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(504, "Vinted timed out") from exc
+    except httpx.DecodingError as exc:
+        raise HTTPException(502, "Could not decode Vinted response content") from exc
     except (RuntimeError, httpx.HTTPError) as exc:
         if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
             raise HTTPException(404, "Vinted resource not found") from exc

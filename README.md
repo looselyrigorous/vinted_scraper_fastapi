@@ -8,8 +8,9 @@ uv sync
 uv run uvicorn main:app --reload
 ```
 
-Open [the interactive docs](http://127.0.0.1:8000/docs). Prefix any route with the
-marketplace domain suffix to select a market per request.
+The local testing URL should be `http://127.0.0.1:8000` unless that port
+is already taken. Docs are at `$URL/docs` and `$URL/redoc`. Prefix any route
+with the marketplace domain suffix to select a market per request.
 
 ```sh
 curl 'http://127.0.0.1:8000/gr/items?search_text=reading+glasses'
@@ -17,10 +18,11 @@ curl 'http://127.0.0.1:8000/co.uk/items/42'
 curl 'http://127.0.0.1:8000/fr/users/7'
 ```
 
-The `tld` dropdown in the docs lists accepted suffixes. Unknown suffixes return 422. Each worker reuses a separate anonymous session per marketplace URL.
+The `tld` dropdown in the docs lists accepted suffixes. Unknown suffixes return 422.
+Each worker reuses a separate anonymous session per marketplace URL.
 
 Unprefixed routes default to `https://www.vinted.com`. To change that default,
-set the URL before startup.
+set `VINTED_BASE_URL` before startup.
 
 ```sh
 VINTED_BASE_URL=https://www.vinted.fr uv run uvicorn main:app
@@ -51,16 +53,11 @@ When disabled, all three URLs return 404. The API routes remain available.
 
 ## Docker
 
-The Dockerfile follows [Astral’s multi-stage example](https://github.com/astral-sh/uv-docker-example/blob/main/multistage.Dockerfile).
-It uses BuildKit to cache uv downloads and keeps uv out of the runtime image.
-Build and run from the project directory.
-
-To enable documentation, add `-e ENABLE_DOCS=true` before the image name.
-
 ```sh
 docker build -t vinted-scraper-api .
 docker run --rm -p 127.0.0.1:8000:8000 vinted-scraper-api
+docker run -p 8000:8000 \
+  -e VINTED_BASE_URL=https://www.vinted.gr \
+  -e ENABLE_DOCS=true \
+  vinted-scraper-api
 ```
-
-To change the default market,
-add `-e VINTED_BASE_URL=https://www.vinted.fr` before the image name.

@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, call, patch
 import httpx
 from vinted_scraper import AsyncVintedWrapper
 
+from client import RateLimited
 from main import create_app
 
 
@@ -86,7 +87,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
     async def test_upstream_errors_are_translated_to_http_responses(self):
         for error, status in (
             (RuntimeError("error code: 404"), 404),
-            (RuntimeError("error code: 429"), 429),
+            (RateLimited(12), 429),
             (RuntimeError("private"), 502),
             (httpx.ReadTimeout("private"), 504),
         ):
@@ -95,6 +96,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 response = await self.api.get("/users/7")
                 self.assertEqual(response.status_code, status)
                 self.assertNotIn("private", response.text)
+                if status == 429:
+                    self.assertEqual(response.headers["Retry-After"], "12")
 
     async def test_shutdown_awaits_refresh_before_closing_client(self):
         started = asyncio.Event()

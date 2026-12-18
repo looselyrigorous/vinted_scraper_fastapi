@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from client import Marketplace
+from client import Marketplace, RateLimited, retry_delay
 
 
 class MarketplaceTests(unittest.IsolatedAsyncioTestCase):
@@ -100,6 +100,8 @@ def unauthorized() -> Never:
 
 class HookTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.clock = self.enterContext(patch("client.time"))
+        self.clock.monotonic.return_value = 100
         self.send = AsyncMock()
         # Run our configured hooks on synthetic HTTP exchanges, without Vinted.
         with patch("client.AsyncVintedWrapper", autospec=True) as factory:
@@ -131,3 +133,70 @@ class HookTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(httpx.HTTPStatusError):
             await self.market.request(self.operation)
         self.assertEqual(self.send.await_count, 2)
+
+    async def test_marketplace_cooldown_expires(self):
+        self.scraper.session = None
+        self.send.side_effect = [
+            httpx.Response(429, headers={"Retry-After": "60"}), httpx.Response(200)
+        ]
+
+        async def refresh():
+            await self.http.get("/")
+            self.scraper.session = object()
+
+        self.scraper.refresh_session.side_effect = refresh
+        for now, remaining in ((100, 60), (120, 40), (159.9, 1)):
+            self.clock.monotonic.return_value = now
+            with self.assertRaises(RateLimited) as error:
+                await self.market.connect()
+            self.assertEqual(error.exception.seconds, remaining)
+        self.send.assert_awaited_once()
+        with patch("client.AsyncVintedWrapper", autospec=True):
+            await Marketplace("https://www.vinted.fr").connect()
+        self.clock.monotonic.return_value = 160
+        await self.market.connect()
+        self.assertEqual(self.send.await_count, 2)
+
+    async def test_shorter_rate_limit_does_not_shorten_active_cooldown(self):
+        both_sent = asyncio.Barrier(2)
+        limited = asyncio.Event()
+
+        async def respond(request):
+            await both_sent.wait()
+            delay = request.url.path.strip("/")
+            if delay == "5":
+                await limited.wait()
+            return httpx.Response(429, headers={"Retry-After": delay})
+
+        async def request(delay):
+            with self.assertRaises(RateLimited):
+                await self.http.get(f"/{delay}")
+            limited.set()
+
+        self.send.side_effect = respond
+        async with asyncio.timeout(3):
+            await asyncio.gather(request(60), request(5))
+        self.clock.monotonic.return_value = 110
+        with self.assertRaises(RateLimited) as error:
+            await self.market.connect()
+        self.assertEqual(error.exception.seconds, 50)
+
+    async def test_rate_limit_prevents_retry_after_session_refresh(self):
+        async def refresh():
+            with self.assertRaises(RateLimited):
+                await self.http.get("/limit")
+            self.scraper.session = object()
+
+        self.send.side_effect = [httpx.Response(401), httpx.Response(429)]
+        self.scraper.refresh_session.side_effect = refresh
+        with self.assertRaises(RateLimited):
+            await self.market.request(self.operation)
+        self.assertEqual(self.send.await_count, 2)
+
+    def test_retry_after_parsing(self):
+        self.clock.time.return_value = 0
+        self.assertEqual(retry_delay("Thu, 01 Jan 1970 00:01:00 GMT"), 60)
+        self.assertEqual(retry_delay("Thu Jan  1 00:01:00 1970"), 60)
+        self.assertEqual(retry_delay("invalid"), 30)
+        self.assertEqual(retry_delay("00000000005"), 5)
+        self.assertEqual(retry_delay("00000000000"), 0)

@@ -1,6 +1,10 @@
 import asyncio
+import math
+import time
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable
+import datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -17,12 +21,34 @@ def search_params(pairs: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     return dict(params)
 
 
+class RateLimited(Exception):
+    def __init__(self, seconds: int):
+        self.seconds = seconds
+
+
+def retry_delay(value: str | None) -> int:
+    """Parse Retry-After (seconds or HTTP date), backing off on missing/bad values."""
+    if value:
+        try:
+            if value.isascii() and value.isdecimal():
+                digits = value.lstrip("0") or "0"
+                return int(digits) if len(digits) <= 10 else 30
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None:  # HTTP asctime dates are implicitly GMT.
+                date = date.replace(tzinfo=datetime.UTC)
+            return max(0, math.ceil(date.timestamp() - time.time()))
+        except (ValueError, OverflowError, OSError):
+            pass
+    return 30
+
+
 Operation = Callable[[AsyncVintedWrapper], Awaitable[dict[str, Any]]]
 
 
 class Marketplace:
     def __init__(self, url: str, transport: httpx.AsyncBaseTransport | None = None):
         self._refresh_task: asyncio.Task[None] | None = None
+        self._retry_at = 0.0
         self.client = AsyncVintedWrapper(url, config={
             "transport": transport,
             "event_hooks": {
@@ -31,11 +57,24 @@ class Marketplace:
             },
         })
 
+    def _check_limit(self) -> None:
+        remaining = self._retry_at - time.monotonic()
+        if remaining > 0:
+            raise RateLimited(math.ceil(remaining))
+
     async def _before_request(self, request: httpx.Request) -> None:
+        # A concurrent 429 can arrive during refresh, redirects or internal retries.
+        self._check_limit()
         # Override the scraper's explicit headers as well as HTTPX defaults.
         request.headers["Accept-Encoding"] = ", ".join(ACCEPT_ENCODINGS)
 
     async def _check_response(self, response: httpx.Response) -> None:
+        # Intercept before the scraper retries or discards the response headers.
+        if response.status_code == 429:
+            delay = retry_delay(response.headers.get("Retry-After"))
+            now = time.monotonic()
+            self._retry_at = max(self._retry_at, now + delay)
+            raise RateLimited(math.ceil(self._retry_at - now))
         if response.is_success:
             for encoding in response.headers.get_list("Content-Encoding", split_commas=True):
                 if encoding and encoding.lower() not in (*ACCEPT_ENCODINGS, "identity"):
@@ -52,6 +91,7 @@ class Marketplace:
             await self.client.refresh_session()
 
     async def _shared_refresh(self) -> None:
+        self._check_limit()
         # No await between checking and publishing the task on this worker's loop.
         if self._refresh_task is None or self._refresh_task.done():
             self._refresh_task = asyncio.create_task(self._refresh())
@@ -72,6 +112,7 @@ class Marketplace:
             await asyncio.gather(task, return_exceptions=True)
 
     async def connect(self) -> AsyncVintedWrapper:
+        self._check_limit()
         if self.client.session is None:
             await self._shared_refresh()
         return self.client

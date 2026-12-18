@@ -1,0 +1,43 @@
+# Vinted Scraper API
+
+An asynchronous FastAPI wrapper around [Giglium/vinted_scraper](https://github.com/Giglium/vinted_scraper).
+Requires uv and Python 3.11 or newer.
+
+```sh
+uv sync
+uv run uvicorn main:app --reload
+```
+
+Open [the interactive docs](http://127.0.0.1:8000/docs). Prefix any route with the
+marketplace domain suffix to select a market per request.
+
+```sh
+curl 'http://127.0.0.1:8000/gr/items?search_text=reading+glasses'
+curl 'http://127.0.0.1:8000/co.uk/items/42'
+curl 'http://127.0.0.1:8000/fr/users/7'
+```
+
+The `tld` dropdown in the docs lists accepted suffixes. Unknown suffixes return 422. Each worker reuses a separate anonymous session per marketplace URL.
+
+Unprefixed routes default to `https://www.vinted.com`. To change that default,
+set the URL before startup.
+
+```sh
+VINTED_BASE_URL=https://www.vinted.fr uv run uvicorn main:app
+```
+
+| GET route                                                      | Result                                                   |
+| -------------------------------------------------------------- | -------------------------------------------------------- |
+| `/items?search_text=hat&page=1&per_page=20&order=newest_first` | Raw catalog response including available pagination data |
+| `/items/42?fields=title&fields=image`                          | Item ID and selected public page metadata                |
+| `/users/7`                                                     | Raw profile response                                     |
+
+Search passes through additional Vinted query parameters, including repeated
+filters. Omit `fields` to request all available item metadata (`title`,
+`description`, `url`, `image`). Pages without metadata can return only the ID.
+
+Invalid IDs, fields and pagination return 422. Upstream 404 and 429 errors
+are forwarded when identified by the scraper. Other upstream errors return
+502 and timeouts return 504. The overall request budget for Vinted is 30 seconds.
+
+Run `uv run python -m unittest` to test without contacting Vinted.

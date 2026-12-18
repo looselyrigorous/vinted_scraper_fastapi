@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request
 from vinted_scraper import AsyncVintedWrapper, OgField
+from vinted_scraper.utils import site_base_url
 
 from client import Marketplace, search_params
 
@@ -21,7 +22,8 @@ Suffix = Literal[
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    app.state.default_url = os.getenv("VINTED_BASE_URL", "https://www.vinted.com")
+    default = os.getenv("VINTED_BASE_URL", "https://www.vinted.com")
+    app.state.default_url = site_base_url(default.strip().lower().rstrip("/"))
     app.state.markets = {}
     async with AsyncExitStack() as stack:
         app.state.stack = stack
@@ -38,8 +40,9 @@ async def marketplace(request: Request) -> Marketplace:
     url = getattr(request.state, "market_url", state.default_url)
     async with state.lock:
         if url not in state.markets:
-            client = await state.stack.enter_async_context(AsyncVintedWrapper(url))
-            state.markets[url] = Marketplace(client)
+            market = Marketplace(url)
+            await state.stack.enter_async_context(market.client)
+            state.markets[url] = market
         return state.markets[url]
 
 

@@ -1,10 +1,26 @@
+import os
 import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
 from vinted_scraper import AsyncVintedWrapper, OgField
 
-from main import app
+from main import app, create_app
+
+
+class DocsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_docs_setting(self):
+        for value, expected in ((None, 200), ("false", 404), ("true", 200)):
+            with self.subTest(value=value), patch.dict(os.environ):
+                if value is None:
+                    os.environ.pop("ENABLE_DOCS", None)
+                else:
+                    os.environ["ENABLE_DOCS"] = value
+                transport = httpx.ASGITransport(app=create_app())
+                async with httpx.AsyncClient(transport=transport, base_url="http://test") as api:
+                    for path in ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"):
+                        self.assertEqual((await api.get(path)).status_code, expected, path)
+                    self.assertEqual((await api.get("/items?page=0")).status_code, 422)
 
 
 class ApiTests(unittest.IsolatedAsyncioTestCase):

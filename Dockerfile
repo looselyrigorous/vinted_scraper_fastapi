@@ -18,6 +18,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 ENV VINTED_BASE_URL=https://www.vinted.com
+ENV ENABLE_DOCS=false
 COPY --from=build /app/.venv /app/.venv
 COPY main.py client.py ./
 USER 10001:10001

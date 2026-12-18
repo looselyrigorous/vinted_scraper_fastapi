@@ -96,6 +96,16 @@ async def user(request: Request, user_id: RecordId) -> dict[str, Any]:
         return await client.get_user(user_id)
 
 
-app = FastAPI(title="Vinted Scraper API", lifespan=lifespan)
-app.include_router(router)
-app.include_router(router, prefix="/{tld}", dependencies=[Depends(select_market)])
+def create_app() -> FastAPI:
+    enable_docs = os.getenv("ENABLE_DOCS", "true").strip().lower() == "true"
+    app = FastAPI(
+        title="Vinted Scraper API",
+        lifespan=lifespan,
+        openapi_url="/openapi.json" if enable_docs else None,
+    )
+    app.include_router(router)
+    app.include_router(router, prefix="/{tld}", dependencies=[Depends(select_market)])
+    return app
+
+
+app = create_app()

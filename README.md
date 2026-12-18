@@ -42,16 +42,25 @@ are forwarded when identified by the scraper. Other upstream errors return
 
 Run `uv run python -m unittest` to test without contacting Vinted.
 
+## API documentation
+
+`ENABLE_DOCS` controls Swagger UI (`/docs`), ReDoc (`/redoc`) and the OpenAPI
+schema (`/openapi.json`). It defaults to `true` locally and `false` in the Docker
+image. For production outside Docker, set `ENABLE_DOCS=false` before startup.
+When disabled, all three URLs return 404. The API routes remain available.
+
 ## Docker
 
 The Dockerfile follows [Astral’s multi-stage example](https://github.com/astral-sh/uv-docker-example/blob/main/multistage.Dockerfile).
 It uses BuildKit to cache uv downloads and keeps uv out of the runtime image.
 Build and run from the project directory.
 
+To enable documentation, add `-e ENABLE_DOCS=true` before the image name.
+
 ```sh
 docker build -t vinted-scraper-api .
 docker run --rm -p 127.0.0.1:8000:8000 vinted-scraper-api
 ```
 
-Open [the API docs](http://127.0.0.1:8000/docs). To change the default market,
+To change the default market,
 add `-e VINTED_BASE_URL=https://www.vinted.fr` before the image name.

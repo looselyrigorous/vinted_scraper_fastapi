@@ -61,7 +61,19 @@ Set environment variables before starting the server.
 
 ### Docker
 
-Build and run locally with the Greek marketplace as the default and docs enabled.
+Run the published Linux amd64 image with docs enabled.
+
+```sh
+docker run --rm --pull=always -p 127.0.0.1:8000:8000 \
+  -e ENABLE_DOCS=true \
+  ghcr.io/looselyrigorous/vinted_scrapper_fastapi:latest
+```
+
+GitHub Actions builds and tests the image before publishing it to GHCR.
+Pushes to `main` publish `latest` and `sha-<full-commit-SHA>`. Pushing a Git
+tag such as `v1.2.3` publishes that same image tag without moving `latest`.
+
+To build locally and use the Greek marketplace as the default, run
 
 ```sh
 docker build -t vinted-scraper-api .

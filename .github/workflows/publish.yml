@@ -1,0 +1,52 @@
+name: Publish Docker image
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:sha-$GITHUB_SHA" .
+
+      - name: Test image
+        run: |
+          docker run --rm --network none \
+            -v "$PWD/test_api.py:/app/test_api.py:ro" \
+            -v "$PWD/test_client.py:/app/test_client.py:ro" \
+            "$IMAGE:sha-$GITHUB_SHA" python -m unittest
+
+      - name: Publish to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            docker push "$IMAGE:sha-$GITHUB_SHA"
+            tag=latest
+          else
+            tag="$GITHUB_REF_NAME"
+          fi
+          docker tag "$IMAGE:sha-$GITHUB_SHA" "$IMAGE:$tag"
+          docker push "$IMAGE:$tag"

@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from vinted_scraper import AsyncVintedWrapper, OgField
+from vinted_scraper import AsyncVintedWrapper
 
 from main import app, create_app
 
@@ -45,7 +45,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         self.client.item.return_value = {"id": "42", "title": "Hat"}
         response = await self.api.get("/items/42?fields=title&fields=image")
         self.assertEqual(response.json()["title"], "Hat")
-        self.client.item.assert_awaited_once_with("42", [OgField.TITLE, OgField.IMAGE])
+        self.client.item.assert_awaited_once_with("42", ["title", "image"])
+        for name in self.client.item.await_args.args[1]:
+            self.assertIs(type(name), str)
         self.client.get_user.return_value = {"user": {"id": 7}}
         self.assertEqual((await self.api.get("/users/7")).json(), {"user": {"id": 7}})
         self.client.get_user.assert_awaited_once_with("7")

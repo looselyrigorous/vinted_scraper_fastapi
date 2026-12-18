@@ -86,7 +86,8 @@ async def item(
 ) -> dict[str, Any]:
     """Read public item metadata. Repeat fields to select multiple values."""
     async with upstream(request) as client:
-        return await client.item(item_id, fields)
+        names = [field.value for field in fields] if fields is not None else None
+        return await client.item(item_id, names)
 
 
 @router.get("/users/{user_id}")

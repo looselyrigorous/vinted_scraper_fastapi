@@ -2,7 +2,7 @@ import asyncio
 import unittest
 
 import httpx
-from vinted_scraper import AsyncVintedWrapper, OgField
+from vinted_scraper import AsyncVintedWrapper
 
 from client import Marketplace, search_params
 
@@ -32,7 +32,7 @@ class MarketplaceTests(unittest.IsolatedAsyncioTestCase):
             filters = [("brand_ids[]", "1"), ("brand_ids[]", "2")]
             await client.search(search_params(filters))
             self.assertEqual(requests[-1].url.params.multi_items(), filters)
-            result = await client.item("42", [OgField.TITLE])
+            result = await client.item("42", ["title"])
             self.assertEqual(result, {"id": "42", "title": "Hat"})
             await client.get_user("7")
             self.assertEqual(requests[-1].url.path, "/api/v2/users/7")

@@ -65,3 +65,7 @@ docker run -p 8000:8000 \
   -e ENABLE_DOCS=true \
   vinted-scraper-api
 ```
+
+## License
+
+[MIT](LICENSE)

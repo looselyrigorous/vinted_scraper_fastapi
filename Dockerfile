@@ -20,7 +20,7 @@ ENV PATH="/app/.venv/bin:$PATH" \
 ENV VINTED_BASE_URL=https://www.vinted.com
 ENV ENABLE_DOCS=false
 COPY --from=build /app/.venv /app/.venv
-COPY main.py client.py ./
+COPY main.py client.py LICENSE ./
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

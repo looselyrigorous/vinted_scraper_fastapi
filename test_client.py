@@ -128,11 +128,23 @@ class HookTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(httpx.DecodingError):
             await self.http.get("/")
 
-    async def test_401_retries_once(self):
-        self.send.side_effect = lambda request: httpx.Response(401)
-        with self.assertRaises(httpx.HTTPStatusError):
-            await self.market.request(self.operation)
-        self.assertEqual(self.send.await_count, 2)
+    async def test_401_retries_once_and_404_never_retries(self):
+        for status, attempts in ((401, 2), (404, 1)):
+            self.send.reset_mock()
+            self.send.side_effect = lambda request: httpx.Response(status)
+            with self.assertRaises(httpx.HTTPStatusError) as raised:
+                await self.market.request(self.operation)
+            self.assertEqual(raised.exception.response.status_code, status)
+            self.assertEqual(self.send.await_count, attempts)
+
+    async def test_session_setup_handles_its_own_http_errors(self):
+        async def refresh():
+            await self.http.get("/")
+
+        self.scraper.session = None
+        self.send.return_value = httpx.Response(404)
+        self.scraper.refresh_session.side_effect = refresh
+        await self.market.connect()
 
     async def test_marketplace_cooldown_expires(self):
         self.scraper.session = None

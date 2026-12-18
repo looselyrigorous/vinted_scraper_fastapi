@@ -38,8 +38,8 @@ Search passes through additional Vinted query parameters, including repeated
 filters. Omit `fields` to request all available item metadata (`title`,
 `description`, `url`, `image`). Pages without metadata can return only the ID.
 
-Invalid IDs, fields and pagination return 422. Upstream 404 errors are forwarded
-when identified by the scraper. When Vinted returns
+Invalid IDs, fields and pagination return 422. A missing resource returns 404.
+If session setup fails after retries, the API returns 502. When Vinted returns
 429, the API returns 429 and the worker pauses requests to that
 marketplace for the upstream `Retry-After` interval (30 seconds if missing or
 invalid). During that interval the API returns 429 with the remaining wait

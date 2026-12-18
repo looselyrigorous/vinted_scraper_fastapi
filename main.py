@@ -54,7 +54,10 @@ async def upstream(request: Request, operation: Operation) -> dict[str, Any]:
     try:
         async with asyncio.timeout(30):
             market = await marketplace(request)
-            return await market.request(operation)
+            result = await market.request(operation)
+            if not isinstance(result, dict):
+                raise HTTPException(502, "Unexpected Vinted response")
+            return result
     except RateLimited as exc:
         raise HTTPException(
             429, "Vinted rate limit reached", headers={"Retry-After": str(exc.seconds)}
@@ -62,8 +65,7 @@ async def upstream(request: Request, operation: Operation) -> dict[str, Any]:
     except (TimeoutError, httpx.TimeoutException) as exc:
         raise HTTPException(504, "Vinted timed out") from exc
     except (RuntimeError, httpx.HTTPError) as exc:
-        # vinted-scraper 5.2 reports upstream statuses in RuntimeError messages.
-        if str(exc).endswith("error code: 404"):
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
             raise HTTPException(404, "Vinted resource not found") from exc
         raise HTTPException(502, "Vinted request failed") from exc
 

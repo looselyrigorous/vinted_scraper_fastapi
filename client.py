@@ -83,7 +83,7 @@ class Marketplace:
         # Leave landing-page retries to the scraper, including transient denials.
         if asyncio.current_task() is self._refresh_task:
             return
-        if response.status_code == 401:
+        if response.status_code in (401, 404):
             response.raise_for_status()
 
     async def _refresh(self) -> None:

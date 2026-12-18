@@ -85,8 +85,9 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                          ["https://www.vinted.gr", "https://www.vinted.co.uk"])
 
     async def test_upstream_errors_are_translated_to_http_responses(self):
+        missing = httpx.Response(404, request=httpx.Request("GET", "https://example.org"))
         for error, status in (
-            (RuntimeError("error code: 404"), 404),
+            (httpx.HTTPStatusError("private", request=missing.request, response=missing), 404),
             (RateLimited(12), 429),
             (RuntimeError("private"), 502),
             (httpx.ReadTimeout("private"), 504),
@@ -98,6 +99,26 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("private", response.text)
                 if status == 429:
                     self.assertEqual(response.headers["Retry-After"], "12")
+        self.scraper.search.return_value = []
+        self.assertEqual((await self.api.get("/items")).status_code, 502)
+
+    async def test_deadline_covers_session_setup_and_search(self):
+        # Expire the real deadline from inside the operation it should cover.
+        async def expire(*args):
+            deadline.reschedule(asyncio.get_running_loop().time())
+            await asyncio.sleep(0)
+            return {}
+
+        self.scraper.refresh_session.side_effect = expire
+        self.scraper.search.side_effect = expire
+        for session in (None, object()):
+            self.scraper.session = session
+            deadline = asyncio.timeout(30)
+            with patch("main.asyncio", wraps=asyncio) as clock:
+                clock.timeout.return_value = deadline
+                response = await self.api.get("/items")
+                clock.timeout.assert_called_once_with(30)
+            self.assertEqual(response.status_code, 504)
 
     async def test_shutdown_awaits_refresh_before_closing_client(self):
         started = asyncio.Event()
